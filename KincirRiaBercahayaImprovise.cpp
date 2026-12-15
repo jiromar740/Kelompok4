@@ -21,7 +21,6 @@ const char* CABIN_TEX = "textures/texture_kayu.jpg";   // wood
 const char* FLOOR_TEX = "textures/texture_rumput.jpg"; // grass
 const char* WHEEL_TEX = "textures/texture_wheel.jpg";
 const char* GLASS_TEX = "textures/texture_cabinglass.jpg";
-// ===== [SKY 1/9] TAMBAH: path tekstur langit =====
 const char* SKY_TEX = "textures/texture_langit.jpg";
 
 const char* vertexShaderSource = R"(
@@ -74,13 +73,10 @@ uniform vec3 bulbColor[NR_LIGHTS];
 // untuk benda yang menyala sendiri (bohlam)
 uniform bool isEmissive;
 uniform vec3 emissiveColor;
-
-// ===== [SKY 2/9] TAMBAH: penanda bahwa yang digambar adalah langit =====
 uniform bool isSky;
 
 void main()
 {
-    // ===== [SKY 3/9] TAMBAH: langit hanya menampilkan tekstur, tanpa lighting =====
     if (isSky)
     {
         FragColor = vec4(texture(texture1, uv).rgb, 1.0);
@@ -418,10 +414,6 @@ std::vector<float> buildSphere(int stacks, int sectors)
         }
     return v;
 }
-
-// ===== [SKY 4/9] TAMBAH: bola besar untuk langit =====
-// Sengaja bernama buildSkySphere (bukan buildSphere) karena buildSphere sudah dipakai untuk bohlam.
-// Bedanya: normal menghadap ke dalam dan UV dibalik (1 - w) supaya gambar langit tidak terbalik.
 std::vector<float> buildSkySphere(int stacks, int slices)
 {
     std::vector<float> v;
@@ -474,7 +466,7 @@ int main(){
     }
 
     glfwMakeContextCurrent(window);
-
+    glfwSwapInterval(1);
     glfwSetCursorPosCallback(window, mouse_callback);
 
     glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
@@ -520,11 +512,11 @@ int main(){
     // Floor vertex: position(3), normal(3), UV(2).
     float floorVertices[] = {
         -15.0f, 0.0f,  15.0f,  0.0f, 1.0f, 0.0f,   0.0f,  0.0f,
-         15.0f, 0.0f,  15.0f,  0.0f, 1.0f, 0.0f,  15.0f,  0.0f,
-         15.0f, 0.0f, -15.0f,  0.0f, 1.0f, 0.0f,  15.0f, 15.0f,
+        15.0f, 0.0f,  15.0f,  0.0f, 1.0f, 0.0f,  15.0f,  0.0f,
+        15.0f, 0.0f, -15.0f,  0.0f, 1.0f, 0.0f,  15.0f, 15.0f,
 
         -15.0f, 0.0f,  15.0f,  0.0f, 1.0f, 0.0f,   0.0f,  0.0f,
-         15.0f, 0.0f, -15.0f,  0.0f, 1.0f, 0.0f,  15.0f, 15.0f,
+        15.0f, 0.0f, -15.0f,  0.0f, 1.0f, 0.0f,  15.0f, 15.0f,
         -15.0f, 0.0f, -15.0f,  0.0f, 1.0f, 0.0f,   0.0f, 15.0f
     };
 
@@ -572,7 +564,6 @@ int main(){
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 8*sizeof(float), (void*)(6*sizeof(float)));
     glEnableVertexAttribArray(2);
 
-    // ===== [SKY 5/9] TAMBAH: kirim bola langit ke GPU (VAO & VBO sendiri) =====
     std::vector<float> skyVertices = buildSkySphere(32, 64);
     int skyCount = (int)(skyVertices.size() / 8);
     unsigned int skyVAO, skyVBO;
@@ -664,7 +655,6 @@ int main(){
     int lightColorLoc = glGetUniformLocation(shaderProgram, "lightColor");
     int isEmissiveLoc = glGetUniformLocation(shaderProgram, "isEmissive");
     int emissiveColorLoc = glGetUniformLocation(shaderProgram, "emissiveColor");
-    // ===== [SKY 6/9] TAMBAH: lokasi uniform isSky =====
     int isSkyLoc = glGetUniformLocation(shaderProgram, "isSky");
 
     // load the pictures once
@@ -672,7 +662,6 @@ int main(){
     unsigned int floorTex = loadTexture(FLOOR_TEX);
     unsigned int wheelTex = loadTexture(WHEEL_TEX);
     unsigned int glassTex = loadTexture(GLASS_TEX);
-    // ===== [SKY 7/9] TAMBAH: load tekstur langit =====
     unsigned int skyTex = loadTexture(SKY_TEX);
 
     glm::mat4 view = glm::lookAt(cameraPos, cameraPos + cameraFront, cameraUp);
@@ -831,7 +820,7 @@ int main(){
             bool isGondola = p.name.rfind("Gondola", 0) == 0;
             bool isWheel   = p.name == "Wheel";
             bool isGlass   = p.name.find("Glass") != std::string::npos ||
-                             p.name.find("Kaca")  != std::string::npos;
+                            p.name.find("Kaca")  != std::string::npos;
 
             if (isGlass)        { glBindTexture(GL_TEXTURE_2D, glassTex); glUniform1i(useTextureLoc, true); }
             else if (isWheel)   { glBindTexture(GL_TEXTURE_2D, wheelTex); glUniform1i(useTextureLoc, true); }
@@ -885,12 +874,9 @@ int main(){
         }
 
         glUniform3f(objectColorLoc, 0.85f, 0.32f, 0.16f);
-
         glUniform1i(useTextureLoc, false); // return to the plain material for cubes
 
-
         ImGui::Begin("Camera Controls");
-
         ImGui::Text("Projection Mode");
 
         if (ImGui::Button("Perspective"))
@@ -906,7 +892,7 @@ int main(){
         static bool vsync = true;
         if (ImGui::Checkbox("V-Sync", &vsync)) glfwSwapInterval(vsync ? 1 : 0);
         ImGui::Text("FPS: %.0f | dt: %.4f", ImGui::GetIO().Framerate, deltaTime);
-        
+
         ImGui::End();
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
