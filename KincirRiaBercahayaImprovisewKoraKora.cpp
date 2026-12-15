@@ -497,6 +497,8 @@ int main(){
 
     glfwMakeContextCurrent(window);
 
+    glfwSwapInterval(1);
+
     glfwSetCursorPosCallback(window, mouse_callback);
 
     glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
@@ -989,6 +991,11 @@ int main(){
         {
             projectionMode = 2;
         }
+
+        static bool vsync = true;
+        if (ImGui::Checkbox("V-Sync", &vsync))
+        glfwSwapInterval(vsync ? 1 : 0);
+        ImGui::Text("FPS: %.0f | dt: %.4f s", ImGui::GetIO().Framerate, deltaTime);
 
         ImGui::End();
         ImGui::Render();
