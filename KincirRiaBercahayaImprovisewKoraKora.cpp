@@ -12,6 +12,7 @@
 #include <sstream> // to split each line
 #include <string>
 #include <vector>
+#include <algorithm> // std::min, std::max
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h" // to read jpg files
 
@@ -27,6 +28,14 @@ const char* STAND_TEX = "textures/texture_tiangkincirria.jpg";
 const char* KORA_OBJ      = "Kora-Kora(scalefix).obj";               // taruh sefolder dengan FerisWheel.obj
 const char* KORA_SHIP_TEX = "textures/texture_korakora_kapal.jpg";   // tekstur kayu kapal
 const char* KORA_BASE_TEX = "textures/texture_korakora_tiang.jpg";   // tekstur tiang/rangka
+
+// ===== LIGHTING =====
+const int NUM_WHEEL_BULBS = 8;                       // bohlam di pelek roda
+const int NUM_LAMPS = 4;                             // 3 tiang lampu + 1 di dekat kora-kora
+const int NUM_LIGHTS = NUM_WHEEL_BULBS + NUM_LAMPS;  // HARUS sama dengan NR_LIGHTS di shader
+const float BLINK_SPEED = 6.0f;                      // kecepatan kedip
+const float BULB_SIZE = 0.04f;                       // ukuran bola bohlam
+const float MAX_DELTA_TIME = 0.05f;                  // batas deltaTime (anti frame-spike)
 
 const char* vertexShaderSource = R"(
 #version 330 core
@@ -55,6 +64,7 @@ void main()
 
 const char* fragmentShaderSource = R"(
 #version 330 core
+#define NR_LIGHTS 12   // harus sama dengan NUM_LIGHTS di C++ (8 bohlam roda + 4 tiang lampu)
 
 in vec3 FragPos;
 in vec3 Normal;
@@ -64,36 +74,68 @@ out vec4 FragColor;
 uniform sampler2D texture1;
 uniform bool useTexture;
 uniform vec3 objectColor;
-uniform vec3 lightPos;
 uniform vec3 viewPos;
+
+// cahaya bulan: cahaya utama, redup dan kebiruan
+uniform vec3 lightPos;
 uniform vec3 lightColor;
+
+// lampu warna-warni berkedip: 8 di roda + 4 di tiang lampu
+uniform vec3 bulbPos[NR_LIGHTS];
+uniform vec3 bulbColor[NR_LIGHTS];
+
+// untuk benda yang menyala sendiri (bohlam)
+uniform bool isEmissive;
+uniform vec3 emissiveColor;
+
+// penanda bahwa yang digambar adalah langit
 uniform bool isSky;
 
 void main()
-{    
+{
     if (isSky)
     {
         FragColor = vec4(texture(texture1, uv).rgb, 1.0);
         return;
     }
 
-    vec3 baseColor = useTexture ? texture(texture1, uv).rgb : objectColor;
+    if (isEmissive)
+    {
+        FragColor = vec4(emissiveColor, 1.0);
+        return;
+    }
 
-    // Ambient: pencahayaan dasar agar sisi gelap tetap terlihat.
+    vec3 baseColor = useTexture ? texture(texture1, uv).rgb : objectColor;
+    vec3 norm = normalize(Normal);
+    vec3 viewDir = normalize(viewPos - FragPos);
+
+    // Cahaya bulan: ambient + diffuse + specular
     float ambientStrength = 0.28;
     vec3 ambient = ambientStrength * lightColor;
 
-    // Diffuse: cahaya yang mengenai permukaan sesuai arah normal.
-    vec3 norm = normalize(Normal);
     vec3 lightDir = normalize(lightPos - FragPos);
     float diff = max(dot(norm, lightDir), 0.0);
     vec3 diffuse = diff * lightColor;
 
-    // Specular: highlight lembut agar permukaan terlihat lebih hidup.
-    vec3 viewDir = normalize(viewPos - FragPos);
     vec3 reflectDir = reflect(-lightDir, norm);
     float spec = pow(max(dot(viewDir, reflectDir), 0.0), 32.0);
     vec3 specular = 0.22 * spec * lightColor;
+
+    // Lampu warna-warni: diffuse + specular, makin jauh makin redup
+    for (int i = 0; i < NR_LIGHTS; i++)
+    {
+        vec3 toLight = bulbPos[i] - FragPos;
+        float dist = length(toLight);
+        vec3 L = toLight / dist;
+        float attenuation = 1.0 / (1.0 + 0.35 * dist + 0.44 * dist * dist);
+
+        float d = max(dot(norm, L), 0.0);
+        diffuse += attenuation * d * bulbColor[i];
+
+        vec3 R = reflect(-L, norm);
+        float s = pow(max(dot(viewDir, R), 0.0), 32.0);
+        specular += attenuation * 0.4 * s * bulbColor[i];
+    }
 
     vec3 result = (ambient + diffuse) * baseColor + specular;
     FragColor = vec4(result, 1.0);
@@ -342,7 +384,7 @@ std::vector<float> buildCube()
     return v;
 }
 
-std::vector<float> buildSphere(int stacks, int slices)
+std::vector<float> buildSkySphere(int stacks, int slices)
 {
     std::vector<float> v;
     const float PI = 3.14159265f;
@@ -374,6 +416,45 @@ std::vector<float> buildSphere(int stacks, int slices)
     return v;
 }
 
+// warna bohlam: warna bergeser + kedip on/off, dihitung dari waktu
+glm::vec3 blinkColor(int idx, float t)
+{
+    static const glm::vec3 palette[6] = {
+        {1.0f, 0.15f, 0.15f}, {1.0f, 0.6f, 0.1f}, {1.0f, 0.95f, 0.2f},
+        {0.2f, 1.0f, 0.3f},   {0.2f, 0.6f, 1.0f}, {0.9f, 0.2f, 1.0f}
+    };
+    glm::vec3 color = palette[(idx + (int)(t * 2.0f)) % 6];
+    float blink = (std::sin(t * BLINK_SPEED + idx * 0.9f) > -0.2f) ? 1.0f : 0.12f;
+    return color * blink;
+}
+
+// bola kecil untuk bohlam (format sama: posisi 3, normal 3, UV 2)
+std::vector<float> buildSphere(int stacks, int sectors)
+{
+    std::vector<float> v;
+    const float PI = 3.14159265f;
+    auto point = [&](int i, int j, float out[8]) {
+        float phi = PI * i / stacks;
+        float theta = 2.0f * PI * j / sectors;
+        out[0] = std::sin(phi) * std::cos(theta);
+        out[1] = std::cos(phi);
+        out[2] = std::sin(phi) * std::sin(theta);
+        out[3] = out[0]; out[4] = out[1]; out[5] = out[2]; // normal = arah dari pusat bola
+        out[6] = (float)j / sectors;
+        out[7] = (float)i / stacks;
+    };
+    for (int i = 0; i < stacks; i++)
+        for (int j = 0; j < sectors; j++)
+        {
+            float A[8], B[8], C[8], D[8];
+            point(i, j, A); point(i + 1, j, B); point(i + 1, j + 1, C); point(i, j + 1, D);
+            const float* tri[6] = { A, D, C, A, C, B };
+            for (int k = 0; k < 6; k++)
+                v.insert(v.end(), tri[k], tri[k] + 8);
+        }
+    return v;
+}
+
 // helper: kirim data (pos3 + normal3 + uv2 per titik) ke GPU, hasilnya VAO
 // (isinya sama persis dengan yang kalian tulis manual untuk wheel/floor/cube)
 unsigned int makeVAO(const std::vector<float>& data, unsigned int& vbo)
@@ -396,6 +477,7 @@ unsigned int makeVAO(const std::vector<float>& data, unsigned int& vbo)
 int main(){
     float lastFrame = 0.0f;
     float wheelAngle = 0.0f;
+    float lightTimer = 0.0f;    // jam animasi kedip lampu
     float koraSwingTime = 0.0f; // jam khusus ayunan kora-kora (naik pakai deltaTime)
     if(!glfwInit()){
         std::cerr << "Failed to initialize GLFW";
@@ -521,7 +603,13 @@ int main(){
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 8*sizeof(float), (void*)(6*sizeof(float)));
     glEnableVertexAttribArray(2);
 
-    std::vector<float> skyVertices = buildSphere(32, 64);
+    // bola kecil untuk bohlam
+    std::vector<float> sphereVertices = buildSphere(10, 14);
+    int sphereCount = (int)(sphereVertices.size() / 8);
+    unsigned int sphereVBO;
+    unsigned int sphereVAO = makeVAO(sphereVertices, sphereVBO);
+
+    std::vector<float> skyVertices = buildSkySphere(32, 64);
     int skyCount = (int)(skyVertices.size() / 8);
     unsigned int skyVAO, skyVBO;
     glGenVertexArrays(1, &skyVAO);
@@ -538,8 +626,17 @@ int main(){
 
     // the middle of the wheel, it spins around this point
     glm::vec3 wheelCenter(0.0f);
+    float wheelRadius = 1.0f;   // jari-jari roda (dari bounding box)
+    float wheelFrontX = 0.0f;   // sisi depan roda, tempat bohlam dipasang
     for (const Part& p : wheelParts)
-        if (p.name == "Wheel") wheelCenter = (p.min + p.max) * 0.5f;
+    {
+        if (p.name == "Wheel")
+        {
+            wheelCenter = (p.min + p.max) * 0.5f;
+            wheelRadius = std::max(p.max.y - p.min.y, p.max.z - p.min.z) * 0.5f;
+            wheelFrontX = p.min.x - 0.03f;
+        }
+    }
 
     unsigned int vertexShader;
     vertexShader = glCreateShader(GL_VERTEX_SHADER);
@@ -602,6 +699,8 @@ int main(){
     int viewPosLoc = glGetUniformLocation(shaderProgram, "viewPos");
     int lightColorLoc = glGetUniformLocation(shaderProgram, "lightColor");
     int isSkyLoc = glGetUniformLocation(shaderProgram, "isSky");
+    int isEmissiveLoc = glGetUniformLocation(shaderProgram, "isEmissive");
+    int emissiveColorLoc = glGetUniformLocation(shaderProgram, "emissiveColor");
 
     // load the pictures once
     unsigned int cabinTex = loadTexture(CABIN_TEX);
@@ -619,13 +718,20 @@ int main(){
     int projectionLoc = glGetUniformLocation(shaderProgram, "projection");
     glm::mat4 projection;
 
+    const float floorY = -1.47f;
+    // posisi tiang lampu (dipakai untuk menggambar DAN untuk posisi cahaya)
+    glm::vec3 lampPos[NUM_LAMPS] = {
+        {-1.5f, floorY, 2.5f}, {0.0f, floorY, 3.0f}, {1.5f, floorY, 2.5f},
+        {3.0f, floorY, -1.8f}   // lampu untuk menerangi kora-kora (geser kalau perlu)
+    };
+
     while (!glfwWindowShouldClose(window))
     {
         float time = glfwGetTime();
         float currentFrame = glfwGetTime();
         float deltaTime = currentFrame-lastFrame;
         lastFrame = currentFrame;
-        if (deltaTime > 0.05f) deltaTime = 0.05f; // clamp anti frame-spike (wajib di kriteria)
+        deltaTime = std::min(deltaTime, MAX_DELTA_TIME); // anti frame spike
 
         float cameraSpeed = 2.5f * deltaTime;
         glfwPollEvents();
@@ -652,14 +758,14 @@ int main(){
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-        glClearColor(0.055f, 0.075f, 0.12f, 1.0f);
+        glClearColor(0.02f, 0.03f, 0.08f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glUseProgram(shaderProgram);
         glActiveTexture(GL_TEXTURE0);
         glUniform1i(textureLoc, 0);
         glUniform3f(lightPosLoc, 3.5f, 5.0f, 2.5f);
         glUniform3fv(viewPosLoc, 1, glm::value_ptr(cameraPos));
-        glUniform3f(lightColorLoc, 1.0f, 0.93f, 0.82f);
+        glUniform3f(lightColorLoc, 0.28f, 0.34f, 0.55f); // cahaya bulan
         glUniform3f(objectColorLoc, 0.85f, 0.32f, 0.16f);
 
         glm::vec3 cameraRight = glm::normalize(glm::cross(cameraFront, cameraUp));
@@ -725,6 +831,31 @@ int main(){
         wheelAngle += deltaTime * 0.5f;
         glm::mat4 spin = glm::rotate(glm::mat4(1.0f), wheelAngle, glm::vec3(1.0f, 0.0f, 0.0f));
 
+        // ===== LIGHTING: posisi & warna semua lampu =====
+        lightTimer += deltaTime; // animasi kedip berbasis deltaTime
+        glm::vec3 lightPositions[NUM_LIGHTS];
+        glm::vec3 lightColors[NUM_LIGHTS];
+
+        // 8 bohlam di pelek roda: ikut berputar bersama roda (transformasi hierarkis)
+        for (int i = 0; i < NUM_WHEEL_BULBS; i++)
+        {
+            float a = glm::radians(360.0f / NUM_WHEEL_BULBS * i);
+            glm::vec3 local(wheelFrontX,
+                            wheelCenter.y + wheelRadius * std::cos(a),
+                            wheelCenter.z + wheelRadius * std::sin(a));
+            glm::vec3 rotated = wheelCenter + glm::vec3(spin * glm::vec4(local - wheelCenter, 1.0f));
+            lightPositions[i] = glm::vec3(base * glm::vec4(rotated, 1.0f));
+            lightColors[i] = blinkColor(i, lightTimer);
+        }
+        // lampu hangat di tiang lampu
+        for (int i = 0; i < NUM_LAMPS; i++)
+        {
+            lightPositions[NUM_WHEEL_BULBS + i] = lampPos[i] + glm::vec3(0.0f, 1.7f, 0.0f);
+            lightColors[NUM_WHEEL_BULBS + i] = glm::vec3(1.0f, 0.8f, 0.4f);
+        }
+        glUniform3fv(glGetUniformLocation(shaderProgram, "bulbPos"), NUM_LIGHTS, glm::value_ptr(lightPositions[0]));
+        glUniform3fv(glGetUniformLocation(shaderProgram, "bulbColor"), NUM_LIGHTS, glm::value_ptr(lightColors[0]));
+
         // draw the floor just under the stand
         glm::mat4 floorModel = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -1.47f, 0.0f));
         glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(floorModel));
@@ -777,7 +908,18 @@ int main(){
         glDrawArrays(GL_TRIANGLES, 0, 36);
         };
 
-        const float floorY = -1.47f;
+        // ===== LIGHTING: bohlam di roda dibuat menyala (bola kecil) =====
+        glBindVertexArray(sphereVAO);
+        glUniform1i(isEmissiveLoc, true);
+        for (int i = 0; i < NUM_WHEEL_BULBS; i++)
+        {
+            glm::mat4 bm = glm::translate(glm::mat4(1.0f), lightPositions[i]);
+            bm = glm::scale(bm, glm::vec3(BULB_SIZE));
+            glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(bm));
+            glUniform3fv(emissiveColorLoc, 1, glm::value_ptr(lightColors[i]));
+            glDrawArrays(GL_TRIANGLES, 0, sphereCount);
+        }
+        glUniform1i(isEmissiveLoc, false);
 
         // ===== KORA-KORA: tekstur + animasi ayunan + hierarki =====
         koraSwingTime += deltaTime;                                  // sudah di-clamp di atas
@@ -820,11 +962,13 @@ int main(){
         drawBox(booth + glm::vec3(0.0f, 0.43f, 0.48f), glm::vec3(0.7f, 0.05f, 0.2f),  cabinTex, glm::vec3(0));
 
         // OBJEK 2: TIANG LAMPU
-        glm::vec3 lampPos[3] = { {-1.5f, floorY, 2.5f}, {0.0f, floorY, 3.0f}, {1.5f, floorY, 2.5f} };
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < NUM_LAMPS; i++)
         {
-        drawBox(lampPos[i] + glm::vec3(0.0f, 0.8f, 0.0f),  glm::vec3(0.06f, 1.6f, 0.06f), 0, glm::vec3(0.15f, 0.15f, 0.17f)); // tiang
-        drawBox(lampPos[i] + glm::vec3(0.0f, 1.7f, 0.0f),  glm::vec3(0.22f, 0.22f, 0.22f), 0, glm::vec3(1.0f, 0.9f, 0.5f));   // bohlam
+            drawBox(lampPos[i] + glm::vec3(0.0f, 0.8f, 0.0f), glm::vec3(0.06f, 1.6f, 0.06f), 0, glm::vec3(0.15f, 0.15f, 0.17f)); // tiang
+            glUniform1i(isEmissiveLoc, true);                       // bohlam menyala sendiri
+            glUniform3f(emissiveColorLoc, 1.0f, 0.85f, 0.5f);
+            drawBox(lampPos[i] + glm::vec3(0.0f, 1.7f, 0.0f), glm::vec3(0.22f), 0, glm::vec3(1.0f, 0.9f, 0.5f));
+            glUniform1i(isEmissiveLoc, false);
         }
 
         glUniform3f(objectColorLoc, 0.85f, 0.32f, 0.16f);
@@ -867,6 +1011,8 @@ int main(){
     glDeleteBuffers(1, &skyVBO);
     glDeleteTextures(1, &skyTex);
     glDeleteTextures(1, &standTex);
+    glDeleteVertexArrays(1, &sphereVAO);
+    glDeleteBuffers(1, &sphereVBO);
     glDeleteVertexArrays(1, &koraVAO);
     glDeleteBuffers(1, &koraVBO);
     glDeleteTextures(1, &koraShipTex);
