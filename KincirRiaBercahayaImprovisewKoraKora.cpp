@@ -22,7 +22,7 @@ const char* FLOOR_TEX = "textures/texture_rumput.jpg"; // grass
 const char* WHEEL_TEX = "textures/texture_wheel.jpg";
 const char* GLASS_TEX = "textures/texture_cabinglass.jpg";
 const char* SKY_TEX = "textures/texture_langit.jpg";
-const char* STAND_TEX = "textures/texture_tiangkincirria.jpg";
+const char* STAND_TEX = "textures/texture_TiangFerris.jpg";
 
 // ===== KORA-KORA (objek .obj kedua) =====
 const char* KORA_OBJ      = "Kora-Kora(scalefix).obj";               // taruh sefolder dengan FerisWheel.obj
