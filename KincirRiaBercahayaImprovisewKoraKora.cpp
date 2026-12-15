@@ -25,9 +25,15 @@ const char* SKY_TEX = "textures/texture_langit.jpg";
 const char* STAND_TEX = "textures/texture_tiangkincirria.jpg";
 
 // ===== KORA-KORA (objek .obj kedua) =====
-const char* KORA_OBJ      = "Kora-Kora(scalefix).obj";               // taruh sefolder dengan FerisWheel.obj
+const char* KORA_OBJ      = "Kora-Kora(scalefix).obj";               // taruh sefolder dengan FerisWheel.obj7
 const char* KORA_SHIP_TEX = "textures/texture_korakora_kapal.jpg";   // tekstur kayu kapal
 const char* KORA_BASE_TEX = "textures/texture_korakora_tiang.jpg";   // tekstur tiang/rangka
+
+// ===== HERO CUBE (kubus watermark) =====
+const char* HERO_TEX = "textures/Hero_Text.png";
+const glm::vec3 HERO_POS(-0.8f, -0.5f, 1.0f);  // posisi di dunia (x, y, z), bebas diganti
+const float HERO_SIZE = 0.5f;                  // ukuran sisi kubus
+const float HERO_SPEED = 0.25f;                // radian per detik (0.25 = 1 putaran ~25 detik)
 
 // ===== LIGHTING =====
 const int NUM_WHEEL_BULBS = 8;                       // bohlam di pelek roda
@@ -479,6 +485,7 @@ int main(){
     float wheelAngle = 0.0f;
     float lightTimer = 0.0f;    // jam animasi kedip lampu
     float koraSwingTime = 0.0f; // jam khusus ayunan kora-kora (naik pakai deltaTime)
+    float heroAngle = 0.0f;   // sudut putar kubus
     if(!glfwInit()){
         std::cerr << "Failed to initialize GLFW";
         return 1;
@@ -496,8 +503,6 @@ int main(){
     }
 
     glfwMakeContextCurrent(window);
-
-    glfwSwapInterval(1);
 
     glfwSetCursorPosCallback(window, mouse_callback);
 
@@ -713,6 +718,7 @@ int main(){
     unsigned int standTex = loadTexture(STAND_TEX);
     unsigned int koraShipTex = loadTexture(KORA_SHIP_TEX);
     unsigned int koraBaseTex = loadTexture(KORA_BASE_TEX);
+    unsigned int heroTex = loadTexture(HERO_TEX);
 
     glm::mat4 view = glm::lookAt(cameraPos, cameraPos + cameraFront, cameraUp);
     int viewLoc = glGetUniformLocation(shaderProgram, "view");
@@ -956,6 +962,16 @@ int main(){
 
         glBindVertexArray(cubeVAO);
 
+        // ===== HERO CUBE: kubus watermark yang berputar pelan =====
+        heroAngle += deltaTime * HERO_SPEED;                       // berbasis deltaTime, kecepatan stabil
+        glm::mat4 heroModel = glm::translate(glm::mat4(1.0f), HERO_POS);          // 3) pindah ke posisi
+        heroModel = glm::rotate(heroModel, heroAngle, glm::vec3(0.0f, 1.0f, 0.0f)); // 2) putar sumbu Y
+        heroModel = glm::scale(heroModel, glm::vec3(HERO_SIZE));                   // 1) kecilkan dulu
+        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(heroModel));
+        glBindTexture(GL_TEXTURE_2D, heroTex);
+        glUniform1i(useTextureLoc, true);
+        glDrawArrays(GL_TRIANGLES, 0, 36);                         // 36 titik = 6 sisi x 2 segitiga x 3
+
         // OBJEK 1: LOKET TIKET
         glm::vec3 booth(-3.0f, floorY, 1.5f);
         drawBox(booth + glm::vec3(0.0f, 0.45f, 0.0f),  glm::vec3(1.0f, 0.9f, 0.8f),   cabinTex, glm::vec3(0));            // badan kayu
@@ -992,18 +1008,13 @@ int main(){
             projectionMode = 2;
         }
 
-        static bool vsync = true;
-        if (ImGui::Checkbox("V-Sync", &vsync))
-        glfwSwapInterval(vsync ? 1 : 0);
-        ImGui::Text("FPS: %.0f | dt: %.4f s", ImGui::GetIO().Framerate, deltaTime);
-
         ImGui::End();
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         glfwSwapBuffers(window);
         }
 
-
+    glDeleteTextures(1, &heroTex);
     glDeleteVertexArrays(1, &wheelVAO);
     glDeleteBuffers(1, &wheelVBO);
     glDeleteVertexArrays(1, &floorVAO);
