@@ -22,7 +22,28 @@ const char* FLOOR_TEX = "textures/texture_rumput.jpg"; // grass
 const char* WHEEL_TEX = "textures/texture_wheel.jpg";
 const char* GLASS_TEX = "textures/texture_cabinglass.jpg";
 const char* SKY_TEX = "textures/texture_langit.jpg";
+const char* STAND_TEX = "textures/texture_TiangFerris.jpg";
 
+// ===== KORA-KORA (objek .obj kedua) =====
+const char* KORA_OBJ      = "Kora-Kora(scalefix).obj";               // taruh sefolder dengan FerisWheel.obj7
+const char* KORA_SHIP_TEX = "textures/texture_korakora_kapal.jpg";   // tekstur kayu kapal
+const char* KORA_BASE_TEX = "textures/texture_korakora_tiang.jpg";   // tekstur tiang/rangka
+
+// ===== HERO CUBE (kubus watermark) =====
+const char* HERO_TEX = "textures/Hero_Text.png";
+const glm::vec3 HERO_POS(-0.8f, -0.5f, 1.0f);  // posisi di dunia (x, y, z), bebas diganti
+const float HERO_SIZE = 0.5f;                  // ukuran sisi kubus
+const float HERO_SPEED = 0.25f;                // radian per detik (0.25 = 1 putaran ~25 detik)
+
+// ===== LIGHTING =====
+const int NUM_WHEEL_BULBS = 8;                       // bohlam di pelek roda
+const int NUM_LAMPS = 4;                             // 3 tiang lampu + 1 di dekat kora-kora
+const int NUM_LIGHTS = NUM_WHEEL_BULBS + NUM_LAMPS;  // HARUS sama dengan NR_LIGHTS di shader
+const float BLINK_SPEED = 6.0f;                      // kecepatan kedip
+const float BULB_SIZE = 0.04f;                       // ukuran bola bohlam
+const float MAX_DELTA_TIME = 0.05f;                  // batas deltaTime (anti frame-spike)
+
+//Buat posisi titik 
 const char* vertexShaderSource = R"(
 #version 330 core
 
@@ -47,10 +68,10 @@ void main()
     gl_Position = projection * view * worldPosition;
 }
 )";
-
+// Warna atau tampilan permukaan objek 
 const char* fragmentShaderSource = R"(
 #version 330 core
-#define NR_LIGHTS 11
+#define NR_LIGHTS 12   // harus sama dengan NUM_LIGHTS di C++ (8 bohlam roda + 4 tiang lampu)
 
 in vec3 FragPos;
 in vec3 Normal;
@@ -66,13 +87,15 @@ uniform vec3 viewPos;
 uniform vec3 lightPos;
 uniform vec3 lightColor;
 
-// lampu warna-warni berkedip: 8 di roda + 3 di tiang lampu
+// lampu warna-warni berkedip: 8 di roda + 4 di tiang lampu
 uniform vec3 bulbPos[NR_LIGHTS];
 uniform vec3 bulbColor[NR_LIGHTS];
 
 // untuk benda yang menyala sendiri (bohlam)
 uniform bool isEmissive;
 uniform vec3 emissiveColor;
+
+// penanda bahwa yang digambar adalah langit
 uniform bool isSky;
 
 void main()
@@ -111,6 +134,7 @@ void main()
         vec3 toLight = bulbPos[i] - FragPos;
         float dist = length(toLight);
         vec3 L = toLight / dist;
+        //Efek pelemahan intensitas cahaya berdasarkan jarak
         float attenuation = 1.0 / (1.0 + 0.35 * dist + 0.44 * dist * dist);
 
         float d = max(dot(norm, L), 0.0);
@@ -140,23 +164,12 @@ float pitch = 0.0f;
 float FOV = 45.0f;
 
 float sensitivity = 0.1f;
-
 bool firstMouse = true;
-
 glm::vec3 cameraFront = glm::vec3(0.0f, 0.0f, -1.0f);
-
-// ===== LIGHTING & ANIMASI =====
-const int NUM_WHEEL_BULBS = 8;                      // bohlam berkedip di pelek roda
-const int NUM_LAMPS = 3;                            // lampu di tiang lampu
-const int NUM_LIGHTS = NUM_WHEEL_BULBS + NUM_LAMPS; // harus sama dengan NR_LIGHTS di shader
-const float BLINK_SPEED = 6.0f;                     // kecepatan kedip lampu
-const float BULB_SIZE = 0.04f;                      // ukuran bola bohlam
-const float MAX_DELTA_TIME = 0.05f;                 // batas deltaTime (anti frame spike)
 
 void perspectiveHandler(glm::mat4& projection, GLFWwindow* window)
 {
     bool tabPressed = glfwGetKey(window, GLFW_KEY_TAB) == GLFW_PRESS;
-
     if (tabPressed && !tabWasPressed)
     {
         projectionMode = (projectionMode == 1) ? 2 : 1;
@@ -189,6 +202,7 @@ void mouse_callback(GLFWwindow* window, double xpos, double ypos)
     if(!cameraEnabled){
         return;
     }
+
     if(firstMouse){
         lastX = xpos;
         lastY = ypos;
@@ -376,6 +390,39 @@ std::vector<float> buildCube()
     return v;
 }
 
+//buildSkySphere -> fungsi untuk membuat bola 
+std::vector<float> buildSkySphere(int stacks, int slices)
+{
+    std::vector<float> v;
+    const float PI = 3.14159265f;
+
+    auto point = [&](int i, int j, glm::vec3& p, glm::vec2& t)
+    {
+        float u = (float)j / slices;
+        float w = (float)i / stacks;
+        float phi = w * PI, theta = u * 2.0f * PI;
+        p = glm::vec3(sin(phi) * cos(theta), cos(phi), sin(phi) * sin(theta));
+        t = glm::vec2(u, 1.0f - w);
+    };
+    auto push = [&](glm::vec3 p, glm::vec2 t)
+    {
+        glm::vec3 n = -p;
+        v.insert(v.end(), { p.x, p.y, p.z, n.x, n.y, n.z, t.x, t.y });
+    };
+
+    for (int i = 0; i < stacks; i++)
+        for (int j = 0; j < slices; j++)
+        {
+            glm::vec3 pa, pb, pc, pd;
+            glm::vec2 ta, tb, tc, td;
+            point(i, j, pa, ta);     point(i + 1, j, pb, tb);
+            point(i + 1, j + 1, pc, tc); point(i, j + 1, pd, td);
+            push(pa, ta); push(pb, tb); push(pc, tc);
+            push(pa, ta); push(pc, tc); push(pd, td);
+        }
+    return v;
+}
+
 // warna bohlam: warna bergeser + kedip on/off, dihitung dari waktu
 glm::vec3 blinkColor(int idx, float t)
 {
@@ -385,7 +432,7 @@ glm::vec3 blinkColor(int idx, float t)
     };
     glm::vec3 color = palette[(idx + (int)(t * 2.0f)) % 6];
     float blink = (std::sin(t * BLINK_SPEED + idx * 0.9f) > -0.2f) ? 1.0f : 0.12f;
-    return color * blink;
+    return color * blink; //Warna dari palette dikalikan dengan nilai kedipan sehingga menghasilkan efek warna-warni yang terang dan redup.
 }
 
 // bola kecil untuk bohlam (format sama: posisi 3, normal 3, UV 2)
@@ -414,41 +461,32 @@ std::vector<float> buildSphere(int stacks, int sectors)
         }
     return v;
 }
-std::vector<float> buildSkySphere(int stacks, int slices)
+
+// helper: kirim data (pos3 + normal3 + uv2 per titik) ke GPU, hasilnya VAO
+// (isinya sama persis dengan yang kalian tulis manual untuk wheel/floor/cube)
+unsigned int makeVAO(const std::vector<float>& data, unsigned int& vbo)
 {
-    std::vector<float> v;
-    const float PI = 3.14159265f;
-
-    auto point = [&](int i, int j, glm::vec3& p, glm::vec2& t)
-    {
-        float u = (float)j / slices;
-        float w = (float)i / stacks;
-        float phi = w * PI, theta = u * 2.0f * PI;
-        p = glm::vec3(std::sin(phi) * std::cos(theta), std::cos(phi), std::sin(phi) * std::sin(theta));
-        t = glm::vec2(u, 1.0f - w);
-    };
-    auto push = [&](glm::vec3 p, glm::vec2 t)
-    {
-        glm::vec3 n = -p;
-        v.insert(v.end(), { p.x, p.y, p.z, n.x, n.y, n.z, t.x, t.y });
-    };
-
-    for (int i = 0; i < stacks; i++)
-        for (int j = 0; j < slices; j++)
-        {
-            glm::vec3 pa, pb, pc, pd;
-            glm::vec2 ta, tb, tc, td;
-            point(i, j, pa, ta);         point(i + 1, j, pb, tb);
-            point(i + 1, j + 1, pc, tc); point(i, j + 1, pd, td);
-            push(pa, ta); push(pb, tb); push(pc, tc);
-            push(pa, ta); push(pc, tc); push(pd, td);
-        }
-    return v;
+    unsigned int vao;
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, data.size() * sizeof(float), data.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(6 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+    return vao;
 }
 
 int main(){
+    float lastFrame = 0.0f;
     float wheelAngle = 0.0f;
-    float lightTimer = 0.0f;
+    float lightTimer = 0.0f;    // jam animasi kedip lampu
+    float koraSwingTime = 0.0f; // jam khusus ayunan kora-kora (naik pakai deltaTime)
+    float heroAngle = 0.0f;   // sudut putar kubus
     if(!glfwInit()){
         std::cerr << "Failed to initialize GLFW";
         return 1;
@@ -465,10 +503,10 @@ int main(){
         return 1;
     }
 
-    glfwMakeContextCurrent(window);
+    glfwMakeContextCurrent(window); 
+    // Aktifkan V-Sync
     glfwSwapInterval(1);
     glfwSetCursorPosCallback(window, mouse_callback);
-
     glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
@@ -478,7 +516,6 @@ int main(){
     }
 
     glViewport(0, 0, 800, 600);
-
     glEnable(GL_DEPTH_TEST);
 
     IMGUI_CHECKVERSION();
@@ -486,6 +523,10 @@ int main(){
     ImGui::StyleColorsDark();
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 330");
+
+    // The test cube has no per-vertex normals or UVs; use a constant normal.
+    glVertexAttrib3f(1, 0.0f, 0.0f, 1.0f);
+    glVertexAttrib2f(2, 0.0f, 0.0f);
 
     // load the ferris wheel obj
     std::vector<float> wheelVertices;
@@ -507,6 +548,27 @@ int main(){
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 8*sizeof(float), (void*)(6*sizeof(float)));
     glEnableVertexAttribArray(2);
+
+    // ===== load Kora-Kora (.obj ke-2) =====
+    // Model ini isinya 2 object: "Ship" (kapal yang berayun) dan "Base" (rangka diam).
+    std::vector<float> koraVertices;
+    std::vector<Part> koraParts;
+    if (!loadOBJ(KORA_OBJ, koraVertices, koraParts))
+        std::cerr << "Couldnt open " << KORA_OBJ << "\n";
+    unsigned int koraVBO;
+    unsigned int koraVAO = makeVAO(koraVertices, koraVBO);
+
+    // Di Blender modelnya tidak ada di titik (0,0,0), jadi kita hitung:
+    //  koraAnchor = titik tengah-bawah rangka  -> ini kita geser ke lantai
+    //  koraPivot  = titik poros ayunan (as di puncak rangka)
+    glm::vec3 koraAnchor(0.0f), koraPivot(0.0f);
+    for (const Part& p : koraParts)
+        if (p.name == "Base")
+        {
+            glm::vec3 c = (p.min + p.max) * 0.5f;
+            koraAnchor = glm::vec3(c.x, p.min.y, c.z);
+            koraPivot  = glm::vec3(c.x, 1.9087f, c.z); // 1.9087 = tinggi as ayunan di model
+        }
 
     // the grass floor, x y z then u v
     // Floor vertex: position(3), normal(3), UV(2).
@@ -549,21 +611,12 @@ int main(){
     glEnableVertexAttribArray(2);
 
     // bola kecil untuk bohlam
-    std::vector<float> sphereVertices = buildSphere(10, 14);
+    std::vector<float> sphereVertices = buildSphere(10, 14); //buat bikin bentuk bola dengan 10 stack dan 14 sectors 
     int sphereCount = (int)(sphereVertices.size() / 8);
-    unsigned int sphereVAO, sphereVBO;
-    glGenVertexArrays(1, &sphereVAO);
-    glGenBuffers(1, &sphereVBO);
-    glBindVertexArray(sphereVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, sphereVBO);
-    glBufferData(GL_ARRAY_BUFFER, sphereVertices.size() * sizeof(float), sphereVertices.data(), GL_STATIC_DRAW);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8*sizeof(float), (void*)0);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 8*sizeof(float), (void*)(3*sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 8*sizeof(float), (void*)(6*sizeof(float)));
-    glEnableVertexAttribArray(2);
+    unsigned int sphereVBO;
+    unsigned int sphereVAO = makeVAO(sphereVertices, sphereVBO);
 
+    //buat bola langit
     std::vector<float> skyVertices = buildSkySphere(32, 64);
     int skyCount = (int)(skyVertices.size() / 8);
     unsigned int skyVAO, skyVBO;
@@ -645,7 +698,8 @@ int main(){
 
     glDeleteShader(vertexShader);
     glDeleteShader(fragmentShader);
-
+    
+    //Mengambil lokasi uniform dari setiap variabel agar bs dikirim atau diatur nilainya dari program
     int modelLoc = glGetUniformLocation(shaderProgram, "model");
     int useTextureLoc = glGetUniformLocation(shaderProgram, "useTexture");
     int textureLoc = glGetUniformLocation(shaderProgram, "texture1");
@@ -653,16 +707,20 @@ int main(){
     int lightPosLoc = glGetUniformLocation(shaderProgram, "lightPos");
     int viewPosLoc = glGetUniformLocation(shaderProgram, "viewPos");
     int lightColorLoc = glGetUniformLocation(shaderProgram, "lightColor");
+    int isSkyLoc = glGetUniformLocation(shaderProgram, "isSky");
     int isEmissiveLoc = glGetUniformLocation(shaderProgram, "isEmissive");
     int emissiveColorLoc = glGetUniformLocation(shaderProgram, "emissiveColor");
-    int isSkyLoc = glGetUniformLocation(shaderProgram, "isSky");
 
     // load the pictures once
     unsigned int cabinTex = loadTexture(CABIN_TEX);
     unsigned int floorTex = loadTexture(FLOOR_TEX);
     unsigned int wheelTex = loadTexture(WHEEL_TEX);
     unsigned int glassTex = loadTexture(GLASS_TEX);
-    unsigned int skyTex = loadTexture(SKY_TEX);
+    unsigned int skyTex= loadTexture(SKY_TEX);
+    unsigned int standTex = loadTexture(STAND_TEX);
+    unsigned int koraShipTex = loadTexture(KORA_SHIP_TEX);
+    unsigned int koraBaseTex = loadTexture(KORA_BASE_TEX);
+    unsigned int heroTex = loadTexture(HERO_TEX);
 
     glm::mat4 view = glm::lookAt(cameraPos, cameraPos + cameraFront, cameraUp);
     int viewLoc = glGetUniformLocation(shaderProgram, "view");
@@ -671,12 +729,15 @@ int main(){
     glm::mat4 projection;
 
     const float floorY = -1.47f;
-    glm::vec3 lampPos[3] = { {-1.5f, floorY, 2.5f}, {0.0f, floorY, 3.0f}, {1.5f, floorY, 2.5f} };
+    // posisi tiang lampu (dipakai untuk menggambar DAN untuk posisi cahaya)
+    glm::vec3 lampPos[NUM_LAMPS] = {
+        {-1.5f, floorY, 2.5f}, {0.0f, floorY, 3.0f}, {1.5f, floorY, 2.5f},
+        {3.0f, floorY, -1.8f}   // lampu untuk menerangi kora-kora
+    };
 
-
-    float lastFrame = static_cast<float>(glfwGetTime());
     while (!glfwWindowShouldClose(window))
     {
+        float time = glfwGetTime();
         float currentFrame = glfwGetTime();
         float deltaTime = currentFrame-lastFrame;
         lastFrame = currentFrame;
@@ -746,16 +807,29 @@ int main(){
         glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(projectionLoc, 1, GL_FALSE, glm::value_ptr(projection));
 
-        glDepthMask(GL_FALSE);                  
+        glDepthMask(GL_FALSE);
         glUniform1i(isSkyLoc, true);
-        glm::mat4 skyModel = glm::translate(glm::mat4(1.0f), cameraPos); // ikut posisi kamera
-        skyModel = glm::scale(skyModel, glm::vec3(50.0f));               // radius harus di bawah far plane (100)
+        glm::mat4 skyModel = glm::translate(glm::mat4(1.0f), cameraPos);
+        skyModel = glm::scale(skyModel, glm::vec3(50.0f)); // far plane kamu 100, jadi radius harus di bawah itu
         glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(skyModel));
         glBindTexture(GL_TEXTURE_2D, skyTex);
         glBindVertexArray(skyVAO);
         glDrawArrays(GL_TRIANGLES, 0, skyCount);
         glUniform1i(isSkyLoc, false);
         glDepthMask(GL_TRUE);
+
+        glm::mat4 model = glm::mat4(1.0f);
+        glm::mat4 modelB = glm::mat4(1.0f);
+
+        model = glm::translate(model, glm::vec3(5.0f, 0.0f, 0.0f));
+        model = glm::rotate(model, time,glm::vec3(0.0f, 1.0f, 0.0f));
+        modelB = glm::translate(modelB, glm::vec3(-5.0, 0.0f, 0.2f));
+
+        glUniform1i(useTextureLoc, false);
+        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(modelB));
+        glDrawArrays(GL_TRIANGLES, 0, 36);
 
         // place the ferris wheel in front of the camera and turn it to face us
         glm::mat4 base = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -0.9f, -2.0f));
@@ -766,7 +840,7 @@ int main(){
         wheelAngle += deltaTime * 0.5f;
         glm::mat4 spin = glm::rotate(glm::mat4(1.0f), wheelAngle, glm::vec3(1.0f, 0.0f, 0.0f));
 
-        // ===== LIGHTING: posisi & warna 11 lampu =====
+        // ===== LIGHTING: posisi & warna semua lampu =====
         lightTimer += deltaTime; // animasi kedip berbasis deltaTime
         glm::vec3 lightPositions[NUM_LIGHTS];
         glm::vec3 lightColors[NUM_LIGHTS];
@@ -780,16 +854,16 @@ int main(){
                             wheelCenter.z + wheelRadius * std::sin(a));
             glm::vec3 rotated = wheelCenter + glm::vec3(spin * glm::vec4(local - wheelCenter, 1.0f));
             lightPositions[i] = glm::vec3(base * glm::vec4(rotated, 1.0f));
-            lightColors[i] = blinkColor(i, lightTimer);
+            lightColors[i] = blinkColor(i, lightTimer); //sumber warna buat bohlam 
         }
-        // 3 lampu hangat di tiang lampu
+        // lampu kuning di tiang lampu
         for (int i = 0; i < NUM_LAMPS; i++)
-        {
+        { 
             lightPositions[NUM_WHEEL_BULBS + i] = lampPos[i] + glm::vec3(0.0f, 1.7f, 0.0f);
-            lightColors[NUM_WHEEL_BULBS + i] = glm::vec3(1.0f, 0.8f, 0.4f);
+            lightColors[NUM_WHEEL_BULBS + i] = glm::vec3(1.0f, 0.8f, 0.4f); //warna kuning 
         }
-        glUniform3fv(glGetUniformLocation(shaderProgram, "bulbPos"), NUM_LIGHTS, glm::value_ptr(lightPositions[0]));
-        glUniform3fv(glGetUniformLocation(shaderProgram, "bulbColor"), NUM_LIGHTS, glm::value_ptr(lightColors[0]));
+        glUniform3fv(glGetUniformLocation(shaderProgram, "bulbPos"), NUM_LIGHTS, glm::value_ptr(lightPositions[0])); //posisi bohlam
+        glUniform3fv(glGetUniformLocation(shaderProgram, "bulbColor"), NUM_LIGHTS, glm::value_ptr(lightColors[0])); // warna bohlam 
 
         // draw the floor just under the stand
         glm::mat4 floorModel = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -1.47f, 0.0f));
@@ -804,7 +878,6 @@ int main(){
         for (const Part& p : wheelParts)
         {
             glm::mat4 partModel = base;
-
             if (p.name == "Wheel")
             {
                 partModel = glm::translate(base, wheelCenter) * spin;
@@ -819,17 +892,29 @@ int main(){
 
             bool isGondola = p.name.rfind("Gondola", 0) == 0;
             bool isWheel   = p.name == "Wheel";
+            bool isStand   = p.name == "Stand";
             bool isGlass   = p.name.find("Glass") != std::string::npos ||
-                            p.name.find("Kaca")  != std::string::npos;
+                             p.name.find("Kaca")  != std::string::npos;
 
             if (isGlass)        { glBindTexture(GL_TEXTURE_2D, glassTex); glUniform1i(useTextureLoc, true); }
             else if (isWheel)   { glBindTexture(GL_TEXTURE_2D, wheelTex); glUniform1i(useTextureLoc, true); }
             else if (isGondola) { glBindTexture(GL_TEXTURE_2D, cabinTex); glUniform1i(useTextureLoc, true); }
+            else if (isStand)   { glBindTexture(GL_TEXTURE_2D, standTex); glUniform1i(useTextureLoc, true); }
             else                { glUniform1i(useTextureLoc, false); }
 
             glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(partModel));
             glDrawArrays(GL_TRIANGLES, p.first, p.count);
         }
+
+        auto drawBox = [&](glm::vec3 pos, glm::vec3 size, unsigned int tex, glm::vec3 color)
+        {
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), pos);
+        m = glm::scale(m, size);
+        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(m));
+        if (tex) { glBindTexture(GL_TEXTURE_2D, tex); glUniform1i(useTextureLoc, true); }
+        else     { glUniform3f(objectColorLoc, color.x, color.y, color.z); glUniform1i(useTextureLoc, false); }
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+        };
 
         // ===== LIGHTING: bohlam di roda dibuat menyala (bola kecil) =====
         glBindVertexArray(sphereVAO);
@@ -844,17 +929,48 @@ int main(){
         }
         glUniform1i(isEmissiveLoc, false);
 
-        auto drawBox = [&](glm::vec3 pos, glm::vec3 size, unsigned int tex, glm::vec3 color)
+        // ===== KORA-KORA: tekstur + animasi ayunan + hierarki =====
+        koraSwingTime += deltaTime;                                  // sudah di-clamp di atas
+        // Ayunan pendulum: sudut = amplitudo * sin(waktu). Ubah 55 (derajat) / 1.2 (kecepatan) sesukanya.
+        float koraSwing = glm::radians(55.0f) * sin(koraSwingTime * 1.2f);
+
+        // PARENT: geser ke lantai (4, floorY, -3.5), perbesar 2x, titik bawah rangka jadi pusat
+        glm::mat4 koraRoot = glm::translate(glm::mat4(1.0f), glm::vec3(4.0f, floorY, -3.5f));
+        koraRoot = glm::scale(koraRoot, glm::vec3(2.0f));
+        koraRoot = glm::translate(koraRoot, -koraAnchor);
+
+        glBindVertexArray(koraVAO);
+        glUniform1i(useTextureLoc, true);
+        for (const Part& p : koraParts)
         {
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), pos);
-        m = glm::scale(m, size);
-        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(m));
-        if (tex) { glBindTexture(GL_TEXTURE_2D, tex); glUniform1i(useTextureLoc, true); }
-        else     { glUniform3f(objectColorLoc, color.x, color.y, color.z); glUniform1i(useTextureLoc, false); }
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-        };
+            glm::mat4 partModel = koraRoot;                          // Base: diam
+            if (p.name == "Ship")
+            {
+                // CHILD: putar kapal di titik poros: pindah ke poros -> putar (sumbu Z) -> balik
+                partModel = glm::translate(koraRoot, koraPivot);
+                partModel = glm::rotate(partModel, koraSwing, glm::vec3(0.0f, 0.0f, 1.0f));
+                partModel = glm::translate(partModel, -koraPivot);
+                glBindTexture(GL_TEXTURE_2D, koraShipTex);
+            }
+            else
+            {
+                glBindTexture(GL_TEXTURE_2D, koraBaseTex);
+            }
+            glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(partModel));
+            glDrawArrays(GL_TRIANGLES, p.first, p.count);
+        }
 
         glBindVertexArray(cubeVAO);
+
+        // ===== HERO CUBE: kubus watermark yang berputar pelan =====
+        heroAngle += deltaTime * HERO_SPEED;                       // berbasis deltaTime, kecepatan stabil
+        glm::mat4 heroModel = glm::translate(glm::mat4(1.0f), HERO_POS);          // 3) pindah ke posisi
+        heroModel = glm::rotate(heroModel, heroAngle, glm::vec3(0.0f, 1.0f, 0.0f)); // 2) putar sumbu Y
+        heroModel = glm::scale(heroModel, glm::vec3(HERO_SIZE));                   // 1) kecilkan dulu
+        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(heroModel));
+        glBindTexture(GL_TEXTURE_2D, heroTex);
+        glUniform1i(useTextureLoc, true);
+        glDrawArrays(GL_TRIANGLES, 0, 36);                         // 36 titik = 6 sisi x 2 segitiga x 3
 
         // OBJEK 1: LOKET TIKET
         glm::vec3 booth(-3.0f, floorY, 1.5f);
@@ -864,21 +980,21 @@ int main(){
         drawBox(booth + glm::vec3(0.0f, 0.43f, 0.48f), glm::vec3(0.7f, 0.05f, 0.2f),  cabinTex, glm::vec3(0));
 
         // OBJEK 2: TIANG LAMPU
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < NUM_LAMPS; i++)
         {
-        drawBox(lampPos[i] + glm::vec3(0.0f, 0.8f, 0.0f),  glm::vec3(0.06f, 1.6f, 0.06f), 0, glm::vec3(0.15f, 0.15f, 0.17f)); // tiang
-        glUniform1i(isEmissiveLoc, true);
-        glUniform3f(emissiveColorLoc, 1.0f, 0.85f, 0.5f);
-        drawBox(lampPos[i] + glm::vec3(0.0f, 1.7f, 0.0f),  glm::vec3(0.22f, 0.22f, 0.22f), 0, glm::vec3(1.0f, 0.9f, 0.5f));   // bohlam
-        glUniform1i(isEmissiveLoc, false);
+            drawBox(lampPos[i] + glm::vec3(0.0f, 0.8f, 0.0f), glm::vec3(0.06f, 1.6f, 0.06f), 0, glm::vec3(0.15f, 0.15f, 0.17f)); // tiang
+            glUniform1i(isEmissiveLoc, true);                       // bohlam menyala sendiri
+            glUniform3f(emissiveColorLoc, 1.0f, 0.85f, 0.5f); //warna yang ditampilkan ketika emissice aktif
+            drawBox(lampPos[i] + glm::vec3(0.0f, 1.7f, 0.0f), glm::vec3(0.22f), 0, glm::vec3(1.0f, 0.9f, 0.5f));
+            glUniform1i(isEmissiveLoc, false);
         }
 
         glUniform3f(objectColorLoc, 0.85f, 0.32f, 0.16f);
         glUniform1i(useTextureLoc, false); // return to the plain material for cubes
 
+
         ImGui::Begin("Camera Controls");
         ImGui::Text("Projection Mode");
-
         if (ImGui::Button("Perspective"))
         {
             projectionMode = 1;
@@ -890,8 +1006,9 @@ int main(){
         }
 
         static bool vsync = true;
-        if (ImGui::Checkbox("V-Sync", &vsync)) glfwSwapInterval(vsync ? 1 : 0);
-        ImGui::Text("FPS: %.0f | dt: %.4f", ImGui::GetIO().Framerate, deltaTime);
+        if (ImGui::Checkbox("V-Sync", &vsync))
+            glfwSwapInterval(vsync ? 1 : 0);
+        ImGui::Text("FPS: %.0f | dt: %.4f s", ImGui::GetIO().Framerate, deltaTime);
 
         ImGui::End();
         ImGui::Render();
@@ -899,6 +1016,7 @@ int main(){
         glfwSwapBuffers(window);
         }
 
+    glDeleteTextures(1, &heroTex);
     glDeleteVertexArrays(1, &wheelVAO);
     glDeleteBuffers(1, &wheelVBO);
     glDeleteVertexArrays(1, &floorVAO);
@@ -907,13 +1025,18 @@ int main(){
     glDeleteTextures(1, &floorTex);
     glDeleteVertexArrays(1, &cubeVAO);
     glDeleteBuffers(1, &cubeVBO);
-    glDeleteVertexArrays(1, &sphereVAO);
-    glDeleteBuffers(1, &sphereVBO);
     glDeleteTextures(1, &wheelTex);
     glDeleteTextures(1, &glassTex);
     glDeleteVertexArrays(1, &skyVAO);
     glDeleteBuffers(1, &skyVBO);
     glDeleteTextures(1, &skyTex);
+    glDeleteTextures(1, &standTex);
+    glDeleteVertexArrays(1, &sphereVAO);
+    glDeleteBuffers(1, &sphereVBO);
+    glDeleteVertexArrays(1, &koraVAO);
+    glDeleteBuffers(1, &koraVBO);
+    glDeleteTextures(1, &koraShipTex);
+    glDeleteTextures(1, &koraBaseTex);
     glDeleteProgram(shaderProgram);
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
