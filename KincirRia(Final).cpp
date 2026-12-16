@@ -43,6 +43,7 @@ const float BLINK_SPEED = 6.0f;                      // kecepatan kedip
 const float BULB_SIZE = 0.04f;                       // ukuran bola bohlam
 const float MAX_DELTA_TIME = 0.05f;                  // batas deltaTime (anti frame-spike)
 
+//Buat posisi titik 
 const char* vertexShaderSource = R"(
 #version 330 core
 
@@ -67,7 +68,7 @@ void main()
     gl_Position = projection * view * worldPosition;
 }
 )";
-
+// Warna atau tampilan permukaan objek 
 const char* fragmentShaderSource = R"(
 #version 330 core
 #define NR_LIGHTS 12   // harus sama dengan NUM_LIGHTS di C++ (8 bohlam roda + 4 tiang lampu)
@@ -133,6 +134,7 @@ void main()
         vec3 toLight = bulbPos[i] - FragPos;
         float dist = length(toLight);
         vec3 L = toLight / dist;
+        //Efek pelemahan intensitas cahaya berdasarkan jarak
         float attenuation = 1.0 / (1.0 + 0.35 * dist + 0.44 * dist * dist);
 
         float d = max(dot(norm, L), 0.0);
@@ -162,15 +164,12 @@ float pitch = 0.0f;
 float FOV = 45.0f;
 
 float sensitivity = 0.1f;
-
 bool firstMouse = true;
-
 glm::vec3 cameraFront = glm::vec3(0.0f, 0.0f, -1.0f);
 
 void perspectiveHandler(glm::mat4& projection, GLFWwindow* window)
 {
     bool tabPressed = glfwGetKey(window, GLFW_KEY_TAB) == GLFW_PRESS;
-
     if (tabPressed && !tabWasPressed)
     {
         projectionMode = (projectionMode == 1) ? 2 : 1;
@@ -203,6 +202,7 @@ void mouse_callback(GLFWwindow* window, double xpos, double ypos)
     if(!cameraEnabled){
         return;
     }
+
     if(firstMouse){
         lastX = xpos;
         lastY = ypos;
@@ -390,6 +390,7 @@ std::vector<float> buildCube()
     return v;
 }
 
+//buildSkySphere -> fungsi untuk membuat bola 
 std::vector<float> buildSkySphere(int stacks, int slices)
 {
     std::vector<float> v;
@@ -431,7 +432,7 @@ glm::vec3 blinkColor(int idx, float t)
     };
     glm::vec3 color = palette[(idx + (int)(t * 2.0f)) % 6];
     float blink = (std::sin(t * BLINK_SPEED + idx * 0.9f) > -0.2f) ? 1.0f : 0.12f;
-    return color * blink;
+    return color * blink; //Warna dari palette dikalikan dengan nilai kedipan sehingga menghasilkan efek warna-warni yang terang dan redup.
 }
 
 // bola kecil untuk bohlam (format sama: posisi 3, normal 3, UV 2)
@@ -502,10 +503,10 @@ int main(){
         return 1;
     }
 
-    glfwMakeContextCurrent(window);
-
+    glfwMakeContextCurrent(window); 
+    // Aktifkan V-Sync
+    glfwSwapInterval(1);
     glfwSetCursorPosCallback(window, mouse_callback);
-
     glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
@@ -515,7 +516,6 @@ int main(){
     }
 
     glViewport(0, 0, 800, 600);
-
     glEnable(GL_DEPTH_TEST);
 
     IMGUI_CHECKVERSION();
@@ -574,11 +574,11 @@ int main(){
     // Floor vertex: position(3), normal(3), UV(2).
     float floorVertices[] = {
         -15.0f, 0.0f,  15.0f,  0.0f, 1.0f, 0.0f,   0.0f,  0.0f,
-         15.0f, 0.0f,  15.0f,  0.0f, 1.0f, 0.0f,  15.0f,  0.0f,
-         15.0f, 0.0f, -15.0f,  0.0f, 1.0f, 0.0f,  15.0f, 15.0f,
+        15.0f, 0.0f,  15.0f,  0.0f, 1.0f, 0.0f,  15.0f,  0.0f,
+        15.0f, 0.0f, -15.0f,  0.0f, 1.0f, 0.0f,  15.0f, 15.0f,
 
         -15.0f, 0.0f,  15.0f,  0.0f, 1.0f, 0.0f,   0.0f,  0.0f,
-         15.0f, 0.0f, -15.0f,  0.0f, 1.0f, 0.0f,  15.0f, 15.0f,
+        15.0f, 0.0f, -15.0f,  0.0f, 1.0f, 0.0f,  15.0f, 15.0f,
         -15.0f, 0.0f, -15.0f,  0.0f, 1.0f, 0.0f,   0.0f, 15.0f
     };
 
@@ -611,11 +611,12 @@ int main(){
     glEnableVertexAttribArray(2);
 
     // bola kecil untuk bohlam
-    std::vector<float> sphereVertices = buildSphere(10, 14);
+    std::vector<float> sphereVertices = buildSphere(10, 14); //buat bikin bentuk bola dengan 10 stack dan 14 sectors 
     int sphereCount = (int)(sphereVertices.size() / 8);
     unsigned int sphereVBO;
     unsigned int sphereVAO = makeVAO(sphereVertices, sphereVBO);
 
+    //buat bola langit
     std::vector<float> skyVertices = buildSkySphere(32, 64);
     int skyCount = (int)(skyVertices.size() / 8);
     unsigned int skyVAO, skyVBO;
@@ -697,7 +698,8 @@ int main(){
 
     glDeleteShader(vertexShader);
     glDeleteShader(fragmentShader);
-
+    
+    //Mengambil lokasi uniform dari setiap variabel agar bs dikirim atau diatur nilainya dari program
     int modelLoc = glGetUniformLocation(shaderProgram, "model");
     int useTextureLoc = glGetUniformLocation(shaderProgram, "useTexture");
     int textureLoc = glGetUniformLocation(shaderProgram, "texture1");
@@ -730,7 +732,7 @@ int main(){
     // posisi tiang lampu (dipakai untuk menggambar DAN untuk posisi cahaya)
     glm::vec3 lampPos[NUM_LAMPS] = {
         {-1.5f, floorY, 2.5f}, {0.0f, floorY, 3.0f}, {1.5f, floorY, 2.5f},
-        {3.0f, floorY, -1.8f}   // lampu untuk menerangi kora-kora (geser kalau perlu)
+        {3.0f, floorY, -1.8f}   // lampu untuk menerangi kora-kora
     };
 
     while (!glfwWindowShouldClose(window))
@@ -821,7 +823,6 @@ int main(){
 
         model = glm::translate(model, glm::vec3(5.0f, 0.0f, 0.0f));
         model = glm::rotate(model, time,glm::vec3(0.0f, 1.0f, 0.0f));
-
         modelB = glm::translate(modelB, glm::vec3(-5.0, 0.0f, 0.2f));
 
         glUniform1i(useTextureLoc, false);
@@ -853,16 +854,16 @@ int main(){
                             wheelCenter.z + wheelRadius * std::sin(a));
             glm::vec3 rotated = wheelCenter + glm::vec3(spin * glm::vec4(local - wheelCenter, 1.0f));
             lightPositions[i] = glm::vec3(base * glm::vec4(rotated, 1.0f));
-            lightColors[i] = blinkColor(i, lightTimer);
+            lightColors[i] = blinkColor(i, lightTimer); //sumber warna buat bohlam 
         }
-        // lampu hangat di tiang lampu
+        // lampu kuning di tiang lampu
         for (int i = 0; i < NUM_LAMPS; i++)
-        {
+        { 
             lightPositions[NUM_WHEEL_BULBS + i] = lampPos[i] + glm::vec3(0.0f, 1.7f, 0.0f);
-            lightColors[NUM_WHEEL_BULBS + i] = glm::vec3(1.0f, 0.8f, 0.4f);
+            lightColors[NUM_WHEEL_BULBS + i] = glm::vec3(1.0f, 0.8f, 0.4f); //warna kuning 
         }
-        glUniform3fv(glGetUniformLocation(shaderProgram, "bulbPos"), NUM_LIGHTS, glm::value_ptr(lightPositions[0]));
-        glUniform3fv(glGetUniformLocation(shaderProgram, "bulbColor"), NUM_LIGHTS, glm::value_ptr(lightColors[0]));
+        glUniform3fv(glGetUniformLocation(shaderProgram, "bulbPos"), NUM_LIGHTS, glm::value_ptr(lightPositions[0])); //posisi bohlam
+        glUniform3fv(glGetUniformLocation(shaderProgram, "bulbColor"), NUM_LIGHTS, glm::value_ptr(lightColors[0])); // warna bohlam 
 
         // draw the floor just under the stand
         glm::mat4 floorModel = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -1.47f, 0.0f));
@@ -877,7 +878,6 @@ int main(){
         for (const Part& p : wheelParts)
         {
             glm::mat4 partModel = base;
-
             if (p.name == "Wheel")
             {
                 partModel = glm::translate(base, wheelCenter) * spin;
@@ -984,20 +984,17 @@ int main(){
         {
             drawBox(lampPos[i] + glm::vec3(0.0f, 0.8f, 0.0f), glm::vec3(0.06f, 1.6f, 0.06f), 0, glm::vec3(0.15f, 0.15f, 0.17f)); // tiang
             glUniform1i(isEmissiveLoc, true);                       // bohlam menyala sendiri
-            glUniform3f(emissiveColorLoc, 1.0f, 0.85f, 0.5f);
+            glUniform3f(emissiveColorLoc, 1.0f, 0.85f, 0.5f); //warna yang ditampilkan ketika emissice aktif
             drawBox(lampPos[i] + glm::vec3(0.0f, 1.7f, 0.0f), glm::vec3(0.22f), 0, glm::vec3(1.0f, 0.9f, 0.5f));
             glUniform1i(isEmissiveLoc, false);
         }
 
         glUniform3f(objectColorLoc, 0.85f, 0.32f, 0.16f);
-
         glUniform1i(useTextureLoc, false); // return to the plain material for cubes
 
 
         ImGui::Begin("Camera Controls");
-
         ImGui::Text("Projection Mode");
-
         if (ImGui::Button("Perspective"))
         {
             projectionMode = 1;
@@ -1007,6 +1004,11 @@ int main(){
         {
             projectionMode = 2;
         }
+
+        static bool vsync = true;
+        if (ImGui::Checkbox("V-Sync", &vsync))
+            glfwSwapInterval(vsync ? 1 : 0);
+        ImGui::Text("FPS: %.0f | dt: %.4f s", ImGui::GetIO().Framerate, deltaTime);
 
         ImGui::End();
         ImGui::Render();
